@@ -1,0 +1,124 @@
+name: Release (Node)
+
+# Reusable workflow: runs release-please, then builds and publishes to npm
+# when a release PR has been merged.
+#
+# Caller permissions: contents: write, pull-requests: write, id-token: write
+
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        description: Path to the release-please config.
+        type: string
+        default: release-please-config.json
+      manifest-file:
+        description: Path to the release-please manifest.
+        type: string
+        default: .release-please-manifest.json
+      target-branch:
+        description: Branch to release from. Empty means the repository's default branch.
+        type: string
+        default: ""
+      node-version:
+        description: Node.js version. Ignored when node-version-file is set.
+        type: string
+        default: "24"
+      node-version-file:
+        description: File holding the Node.js version, like .nvmrc.
+        type: string
+        default: ""
+      publish:
+        description: Build and publish to npm after a release.
+        type: boolean
+        default: true
+      build-command:
+        description: Command run before publishing.
+        type: string
+        default: pnpm -r --if-present build
+      publish-command:
+        description: Publish command. For a single package, use `pnpm publish --access public --no-git-checks`.
+        type: string
+        default: pnpm -r publish --access public --no-git-checks
+      provenance:
+        description: Publish with npm provenance.
+        type: boolean
+        default: true
+    secrets:
+      NPM_TOKEN:
+        description: npm automation token. Needed unless npm trusted publishing is set up for the caller workflow.
+        required: false
+      RELEASE_TOKEN:
+        description: Token for release-please. Use a PAT or app token if CI must run on release PRs.
+        required: false
+    outputs:
+      releases_created:
+        description: "'true' when this run made at least one release."
+        value: ${{ jobs.release-please.outputs.releases_created }}
+      paths_released:
+        description: JSON array of package paths released in this run.
+        value: ${{ jobs.release-please.outputs.paths_released }}
+      prs_created:
+        description: "'true' when a release PR was opened or updated."
+        value: ${{ jobs.release-please.outputs.prs_created }}
+      pr:
+        description: The first release PR as JSON.
+        value: ${{ jobs.release-please.outputs.pr }}
+      tag_name:
+        description: Tag of the root package release, for single-package repos.
+        value: ${{ jobs.release-please.outputs.tag_name }}
+
+permissions: {}
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr: ${{ steps.release.outputs.pr }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          config-file: ${{ inputs.config-file }}
+          manifest-file: ${{ inputs.manifest-file }}
+          target-branch: ${{ inputs.target-branch }}
+
+  publish:
+    needs: release-please
+    if: ${{ inputs.publish && needs.release-please.outputs.releases_created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+          node-version-file: ${{ inputs.node-version-file }}
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: ${{ inputs.build-command }}
+
+      - name: Publish
+        run: ${{ inputs.publish-command }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: ${{ inputs.provenance }}

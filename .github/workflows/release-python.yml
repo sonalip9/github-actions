@@ -1,0 +1,155 @@
+name: Release (Python)
+
+# Reusable workflow: runs release-please for a uv project, keeps uv.lock in
+# step on the release PR, and can publish to PyPI with a token.
+#
+# PyPI trusted publishing does not work from inside a reusable workflow.
+# To use it, leave `publish` off and publish in a job of the caller
+# (see examples/python-uv).
+#
+# Caller permissions: contents: write, pull-requests: write
+
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        description: Path to the release-please config.
+        type: string
+        default: release-please-config.json
+      manifest-file:
+        description: Path to the release-please manifest.
+        type: string
+        default: .release-please-manifest.json
+      target-branch:
+        description: Branch to release from. Empty means the repository's default branch.
+        type: string
+        default: ""
+      uv-version:
+        description: uv version. Empty means the latest, or what the project pins.
+        type: string
+        default: ""
+      python-version:
+        description: Python version for uv. Empty means what the project asks for.
+        type: string
+        default: ""
+      refresh-lock:
+        description: Run `uv lock` on the release PR and commit uv.lock, since release-please does not bump the project's own version in it.
+        type: boolean
+        default: true
+      lock-directory:
+        description: Directory holding uv.lock.
+        type: string
+        default: "."
+      publish:
+        description: Build and publish to PyPI with PYPI_TOKEN after a release.
+        type: boolean
+        default: false
+      build-command:
+        description: Build command.
+        type: string
+        default: uv build
+      publish-command:
+        description: Publish command.
+        type: string
+        default: uv publish
+    secrets:
+      PYPI_TOKEN:
+        description: PyPI API token. Needed when publish is true.
+        required: false
+      RELEASE_TOKEN:
+        description: Token for release-please and the uv.lock push. Use a PAT or app token if CI must run on release PRs.
+        required: false
+    outputs:
+      releases_created:
+        description: "'true' when this run made at least one release."
+        value: ${{ jobs.release-please.outputs.releases_created }}
+      paths_released:
+        description: JSON array of package paths released in this run.
+        value: ${{ jobs.release-please.outputs.paths_released }}
+      prs_created:
+        description: "'true' when a release PR was opened or updated."
+        value: ${{ jobs.release-please.outputs.prs_created }}
+      pr:
+        description: The first release PR as JSON.
+        value: ${{ jobs.release-please.outputs.pr }}
+      tag_name:
+        description: Tag of the root package release, for single-package repos.
+        value: ${{ jobs.release-please.outputs.tag_name }}
+
+permissions: {}
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr: ${{ steps.release.outputs.pr }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          config-file: ${{ inputs.config-file }}
+          manifest-file: ${{ inputs.manifest-file }}
+          target-branch: ${{ inputs.target-branch }}
+
+  refresh-lock:
+    needs: release-please
+    if: ${{ inputs.refresh-lock && needs.release-please.outputs.prs_created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          python-version: ${{ inputs.python-version }}
+
+      - name: Refresh uv.lock
+        working-directory: ${{ inputs.lock-directory }}
+        run: |
+          uv lock
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "chore: refresh uv.lock"
+          git push
+
+  publish:
+    needs: release-please
+    if: ${{ inputs.publish && needs.release-please.outputs.releases_created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          python-version: ${{ inputs.python-version }}
+
+      - name: Build
+        run: ${{ inputs.build-command }}
+
+      - name: Publish
+        run: ${{ inputs.publish-command }}
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
