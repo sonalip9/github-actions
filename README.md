@@ -21,7 +21,16 @@ jobs:
     uses: sonalip9/github-actions/.github/workflows/ci-node.yml@v1
 ```
 
-The caller needs `packageManager` in `package.json` and the scripts `lint`, `format:check`, `typecheck` and `test`.
+The caller must use pnpm as its package manager, with the version pinned in `packageManager` in `package.json` (for example `pnpm@12.31.0`) and a committed `pnpm-lock.yaml`.
+
+The workflow runs these `package.json` scripts, in this order:
+
+| Script | Expected to |
+| --- | --- |
+| `lint` | Lint the code |
+| `format:check` | Check formatting without writing |
+| `typecheck` | Type-check without emitting |
+| `test` | Run the tests once, without watching |
 
 | Input | Default | Notes |
 | --- | --- | --- |
