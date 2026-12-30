@@ -1,0 +1,45 @@
+name: CI (Node)
+
+# Reusable workflow: installs with pnpm, then runs the project's own
+# lint, format:check, typecheck and test scripts.
+#
+# Caller permissions: contents: read
+# The pnpm version comes from `packageManager` in the caller's package.json.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version. Ignored when node-version-file is set.
+        type: string
+        default: "24"
+      node-version-file:
+        description: File holding the Node.js version, like .nvmrc.
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+          node-version-file: ${{ inputs.node-version-file }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      - run: pnpm run typecheck
+      - run: pnpm run test
