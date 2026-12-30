@@ -4,12 +4,40 @@ Reusable GitHub Actions workflows for my repos.
 
 | Workflow | What it does |
 | --- | --- |
+| [`ci-node.yml`](.github/workflows/ci-node.yml) | pnpm install, then lint, format check, typecheck and tests |
 | [`release-node.yml`](.github/workflows/release-node.yml) | release-please, then build and publish to npm with pnpm |
 | [`release-python.yml`](.github/workflows/release-python.yml) | release-please for a uv project, keeps `uv.lock` in step, optional PyPI publish |
 
-Both follow the same flow: Conventional Commits land on `main`, release-please keeps a release PR open, and merging that PR tags the release and creates the GitHub release.
+Both release workflows follow the same flow: Conventional Commits land on `main`, release-please keeps a release PR open, and merging that PR tags the release and creates the GitHub release.
 
-## Node (pnpm)
+## CI (Node)
+
+```yaml
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: sonalip9/github-actions/.github/workflows/ci-node.yml@v1
+```
+
+The caller must use pnpm as its package manager, with the version pinned in `packageManager` in `package.json` (for example `pnpm@12.31.0`) and a committed `pnpm-lock.yaml`.
+
+The workflow runs these `package.json` scripts, in this order:
+
+| Script | Expected to |
+| --- | --- |
+| `lint` | Lint the code |
+| `format:check` | Check formatting without writing |
+| `typecheck` | Type-check without emitting |
+| `test` | Run the tests once, without watching |
+
+| Input | Default | Notes |
+| --- | --- | --- |
+| `node-version` | `24` | Ignored when `node-version-file` is set |
+| `node-version-file` | | e.g. `.nvmrc` |
+
+## Release: Node (pnpm)
 
 ```yaml
 permissions:
