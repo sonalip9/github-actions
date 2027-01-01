@@ -60,6 +60,7 @@ jobs:
 | `node-version` | `24` | Ignored when `node-version-file` is set |
 | `node-version-file` | | e.g. `.nvmrc` |
 | `auto-merge` | `false` | Merges the release PR once required checks pass. See below |
+| `app-client-id` | | GitHub App to act as, with `APP_PRIVATE_KEY` |
 | `publish` | `true` | |
 | `build-command` | `pnpm -r --if-present build` | |
 | `publish-command` | `pnpm -r publish --access public --no-git-checks` | Single package: `pnpm publish --access public --no-git-checks` |
@@ -69,7 +70,7 @@ jobs:
 
 With `auto-merge: true`, every releasable merge to `main` publishes with no further review. The repository needs:
 
-- a `RELEASE_TOKEN` secret (a fine-grained PAT with read and write access to contents and pull requests), passed to the workflow,
+- a GitHub App installed on the repository with read and write access to contents, issues and pull requests, passed as `app-client-id` and the `APP_PRIVATE_KEY` secret (or a `RELEASE_TOKEN` PAT),
 - **Allow auto-merge** turned on,
 - a ruleset or branch protection on `main` that requires the CI check.
 
@@ -108,6 +109,7 @@ Pass secrets by name. `secrets: inherit` is documented for callers in the same o
 | --- | --- | --- |
 | `NPM_TOKEN` | Node | npm automation token |
 | `PYPI_TOKEN` | Python | Only when `publish: true` |
+| `APP_PRIVATE_KEY` | Node | Optional. With `app-client-id`, used instead of `RELEASE_TOKEN` |
 | `RELEASE_TOKEN` | both | Optional. Pushes made with the default `GITHUB_TOKEN` don't start other workflows, so CI won't run on the release PR. Pass a fine-grained PAT or app token if it should. |
 
 npm trusted publishing checks the **caller's** workflow filename, and needs `id-token: write` in both workflows, npm CLI 11.5.1+ and Node 22.14+ ([npm docs](https://docs.npmjs.com/trusted-publishers)). Not yet tested here with `pnpm publish`.

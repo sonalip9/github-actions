@@ -29,9 +29,13 @@ on:
         type: string
         default: ""
       auto-merge:
-        description: Turn on auto-merge for the release PR. Needs RELEASE_TOKEN, "Allow auto-merge" in the repository and a required status check on the branch.
+        description: Turn on auto-merge for the release PR. Needs a GitHub App (or RELEASE_TOKEN), "Allow auto-merge" in the repository and a required status check on the branch.
         type: boolean
         default: false
+      app-client-id:
+        description: Client ID of a GitHub App to act as. Needs the APP_PRIVATE_KEY secret. Used instead of RELEASE_TOKEN.
+        type: string
+        default: ""
       publish:
         description: Build and publish to npm after a release.
         type: boolean
@@ -51,6 +55,9 @@ on:
     secrets:
       NPM_TOKEN:
         description: npm automation token. Needed unless npm trusted publishing is set up for the caller workflow.
+        required: false
+      APP_PRIVATE_KEY:
+        description: Private key of the GitHub App named by app-client-id.
         required: false
       RELEASE_TOKEN:
         description: Token for release-please. Use a PAT or app token if CI must run on release PRs.
@@ -87,10 +94,21 @@ jobs:
       pr: ${{ steps.release.outputs.pr }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      - name: Create a GitHub App token
+        id: app-token
+        if: ${{ inputs.app-client-id != '' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || github.token }}
           config-file: ${{ inputs.config-file }}
           manifest-file: ${{ inputs.manifest-file }}
           target-branch: ${{ inputs.target-branch }}
@@ -100,12 +118,12 @@ jobs:
       - name: Auto-merge the release PR
         if: ${{ inputs.auto-merge && steps.release.outputs.prs_created == 'true' }}
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
           PRS: ${{ steps.release.outputs.prs }}
           REPO: ${{ github.repository }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::auto-merge needs the RELEASE_TOKEN secret"
+            echo "::error::auto-merge needs a GitHub App or the RELEASE_TOKEN secret"
             exit 1
           fi
           jq -r '.[].number' <<<"$PRS" | while read -r number; do
