@@ -59,12 +59,19 @@ jobs:
 | `target-branch` | default branch | |
 | `node-version` | `24` | Ignored when `node-version-file` is set |
 | `node-version-file` | | e.g. `.nvmrc` |
+| `auto-merge` | `false` | Merges the release PR once required checks pass. See below |
 | `publish` | `true` | |
 | `build-command` | `pnpm -r --if-present build` | |
 | `publish-command` | `pnpm -r publish --access public --no-git-checks` | Single package: `pnpm publish --access public --no-git-checks` |
 | `provenance` | `true` | |
 
 `pnpm -r publish` skips versions already on npm, so only bumped packages go out.
+
+With `auto-merge: true`, every releasable merge to `main` publishes with no further review. The repository needs:
+
+- a `RELEASE_TOKEN` secret (a fine-grained PAT with read and write access to contents and pull requests), passed to the workflow,
+- **Allow auto-merge** turned on,
+- a ruleset or branch protection on `main` that requires the CI check.
 
 ## Python (uv)
 

@@ -28,6 +28,10 @@ on:
         description: File holding the Node.js version, like .nvmrc.
         type: string
         default: ""
+      auto-merge:
+        description: Turn on auto-merge for the release PR. Needs RELEASE_TOKEN, "Allow auto-merge" in the repository and a required status check on the branch.
+        type: boolean
+        default: false
       publish:
         description: Build and publish to npm after a release.
         type: boolean
@@ -90,6 +94,23 @@ jobs:
           config-file: ${{ inputs.config-file }}
           manifest-file: ${{ inputs.manifest-file }}
           target-branch: ${{ inputs.target-branch }}
+
+      # GITHUB_TOKEN can't be used here: CI on its pull requests waits for approval,
+      # and a merge made with it would not start the release run.
+      - name: Auto-merge the release PR
+        if: ${{ inputs.auto-merge && steps.release.outputs.prs_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          PRS: ${{ steps.release.outputs.prs }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::auto-merge needs the RELEASE_TOKEN secret"
+            exit 1
+          fi
+          jq -r '.[].number' <<<"$PRS" | while read -r number; do
+            gh pr merge "$number" --repo "$REPO" --auto --squash
+          done
 
   publish:
     needs: release-please
